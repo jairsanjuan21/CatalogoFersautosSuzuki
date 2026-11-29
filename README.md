@@ -213,32 +213,12 @@ es decir 0,5 %) y la forma de contar (proporcional o solo millones completos). S
 configuración vigente, así que si cambia, los meses anteriores también se recalculan: es una
 estimación, no la liquidación de Fersautos. La regla está en `src/modulos/ventas/comision.ts`.
 
-## Descripciones del catálogo con IA
+## Ficha técnica y descripción
 
-En el editor de cada modelo, **Sugerir con IA** pide a **Google Gemini (plan gratuito)** tres
-descripciones de máximo 140 caracteres con los datos del formulario y las versiones del modelo.
-Natalia elige una, la ajusta si quiere y guarda: nada se publica solo.
-
-1. Entra a <https://aistudio.google.com/apikey> con una cuenta de Google y crea una llave (no pide tarjeta).
-2. En `.env`: `GEMINI_API_KEY=...` (opcional: `IA_MODELO`, `IA_USOS_MES`, por defecto 200 al mes).
-
-La IA tiene prohibido inventar cifras o equipamiento y mencionar precios o promociones. Sin llave,
-el botón muestra un aviso y todo lo demás funciona igual. Google puede usar las peticiones del plan
-gratuito para mejorar sus productos: solo se le envían datos del vehículo, nunca de clientes.
-
-## Ficha técnica con IA
-
-Cada modelo tiene su ficha: motor, combustible, transmisión, pasajeros, baúl, seguridad y tecnología
-(uno por línea) y dimensiones en milímetros. En el editor del modelo, **Completar con IA** le pide a
-Gemini que **busque en Google** la ficha oficial (prioriza suzuki.com.co) y llena el formulario:
-
-- Solo llena lo que encontró; lo que deja vacío se conserva. Los datos nuevos quedan resaltados.
-- Muestra las páginas que consultó, para comparar antes de guardar. Nada se guarda solo.
-- Cada medida se valida con rangos realistas (un largo de 9.999 mm se descarta, no se corrige).
-- Si la búsqueda en Google no está disponible para la cuenta, responde sin buscar y lo avisa en ámbar.
-
-Las descripciones y la ficha comparten el tope `IA_USOS_MES` (200 por defecto). El cliente de Gemini
-está en `src/modulos/ia/gemini.ts`.
+Cada modelo tiene su descripción (hasta 1.500 caracteres, con párrafos) y su ficha: motor,
+combustible, transmisión, pasajeros, baúl, seguridad y tecnología (uno por línea) y dimensiones en
+milímetros. Natalia o el administrador las escriben a mano en el editor del modelo, tomándolas de la
+ficha oficial de Suzuki. Cada medida se valida con rangos realistas.
 
 ## Fotos del catálogo
 

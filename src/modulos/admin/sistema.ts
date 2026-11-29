@@ -4,7 +4,6 @@ import path from "node:path";
 import { and, count, desc, eq, isNull, sql, sum } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/esquema";
-import { usoIA } from "@/modulos/ia/uso";
 import { aplicarRetencion } from "./retencion";
 
 async function tamanoCarpeta(ruta: string): Promise<number> {
@@ -33,7 +32,7 @@ async function fechaCompilacion(): Promise<Date | null> {
 export async function estadoSistema() {
   const local = (process.env.ALMACENAMIENTO ?? "local") === "local";
   const produccion = process.env.NODE_ENV === "production";
-  const [[bd], [docs], [solicitudes], [fotos], [auditoria], retencion, publico, ia, [lista], [modelos], [versiones], compilada, [conf]] = await Promise.all([
+  const [[bd], [docs], [solicitudes], [fotos], [auditoria], retencion, publico, [lista], [modelos], [versiones], compilada, [conf]] = await Promise.all([
     db.execute<{ tamano: string }>(sql`select pg_size_pretty(pg_database_size(current_database())) as tamano`).then((r) => r.rows),
     db.select({ n: count(), bytes: sum(t.documentos.tamanoBytes) }).from(t.documentos).where(isNull(t.documentos.eliminadoEn)),
     db.select({ n: count() }).from(t.solicitudes),
@@ -41,7 +40,6 @@ export async function estadoSistema() {
     db.select({ n: count() }).from(t.auditoria),
     aplicarRetencion({ simular: true }),
     local ? tamanoCarpeta(path.resolve(process.cwd(), "almacenamiento", "publico")) : Promise.resolve(0),
-    usoIA(),
     db.select().from(t.listasPrecios).orderBy(desc(t.listasPrecios.creadoEn)).limit(1),
     db.select({ n: count() }).from(t.modelos).where(and(eq(t.modelos.visible, true), eq(t.modelos.archivado, false))),
     // Versiones que el cliente ve con precio: modelo publicado, versión visible y precio vigente
@@ -63,7 +61,6 @@ export async function estadoSistema() {
     auditoria: auditoria.n,
     retencion,
     almacenamiento: !local ? "Cloudflare R2" : produccion ? "Volumen de Docker en el servidor" : "Carpeta local (desarrollo)",
-    ia: { ...ia, configurada: !!process.env.GEMINI_API_KEY, modelo: process.env.IA_MODELO || "gemini-3.5-flash" },
     lista: lista ?? null,
     catalogo: { modelos: modelos.n, versiones: versiones.total, conPrecio: versiones.conPrecio },
     metricas: !!(process.env.METRICAS_INGESTA_URL && process.env.METRICAS_TOKEN),

@@ -29,7 +29,7 @@ export function ItemSolicitud({ s, detalle }: { s: Pick<FilaSolicitud, "id" | "n
           {nueva && <span className="sr-only"> (nueva)</span>}
         </span>
         <span className="block truncate text-sm text-texto-2">
-          {detalle ?? `${s.modeloLinea ?? s.lineaInteres ?? "Sin línea"}, cuota inicial ${plata(s.cuotaInicial)}`}
+          {detalle ?? `${s.modeloLinea ?? s.lineaInteres ?? "Sin línea"}, ${s.cuotaInicial ? `cuota inicial ${plata(s.cuotaInicial)}` : "sin cuota inicial"}`}
         </span>
       </span>
       <span className="flex flex-none flex-col items-end gap-1 text-[13px] text-texto-2">

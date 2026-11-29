@@ -60,6 +60,9 @@ export async function generarDocumento(solicitudId: string, tipo: TipoPdf) {
     );
   };
   const cedula = async () => {
+    // Si el cliente subió la cédula en PDF, ese PDF es la hoja de la cédula tal cual
+    const pdfDelCliente = await archivo("cedula_pdf");
+    if (pdfDelCliente) return new Uint8Array(pdfDelCliente);
     const [frente, reves] = await Promise.all([archivo("cedula_frente"), archivo("cedula_reves")]);
     if (!frente || !reves) throw new ErrorPdf("SIN_ARCHIVOS", "Las fotos de la cédula ya no están disponibles.");
     return generarPdfCedula({

@@ -33,14 +33,6 @@ async function Contenido() {
   await exigirRol("admin");
   const s = await estadoSistema();
 
-  const ia: [Tono, string, string] = !s.ia.configurada
-    ? ["ambar", "Sin configurar", "Falta GEMINI_API_KEY en el .env del servidor. Sin ella no funcionan «Sugerir con IA» ni «Completar con IA»."]
-    : [
-        s.ia.usados >= s.ia.tope ? "ambar" : "ok",
-        s.ia.usados >= s.ia.tope ? "Tope alcanzado" : "Activa",
-        `Modelo ${s.ia.modelo}. ${s.ia.usados} de ${s.ia.tope} usos este mes entre descripciones y fichas técnicas${s.ia.ultimo ? `; el último ${haceCuanto(s.ia.ultimo)}` : ""}. El tope se cambia con IA_USOS_MES.`,
-      ];
-
   const l = s.lista;
   const vencida = !!l?.vigenteHasta && l.vigenteHasta < hoy();
   const lista: [Tono, string, string] = !l
@@ -61,7 +53,6 @@ async function Contenido() {
   const servicios: [string, Tono, string, string][] = [
     ["Base de datos", "ok", "PostgreSQL conectado", `${s.tamanoBd}, ${s.solicitudes} solicitudes, ${s.auditoria} registros de auditoría.`],
     ["Almacenamiento", "ok", s.almacenamiento, `Documentos: ${legible(s.documentos.bytes)} (${s.documentos.n}). Fotos públicas: ${legible(s.fotosBytes)} (${s.fotos} fotos).`],
-    ["IA (Gemini)", ...ia],
     ["Lista de precios", ...lista],
     [
       "Catálogo público",

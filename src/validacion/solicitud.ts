@@ -87,8 +87,19 @@ const pesosOpcional = z
   .max(99_999_999_999)
   .optional();
 
+/**
+ * Fecha "AAAA-MM-DD". El formulario la recibe escrita como DD/MM/AAAA (teclado numérico)
+ * y solo la convierte cuando están los 8 dígitos; mientras tanto llega el texto a medias.
+ */
+const fechaValida = (campo: string) =>
+  z
+    .string({ error: `Escribe ${campo}.` })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: `Escribe ${campo} completa: día, mes y año (DD/MM/AAAA).` })
+    .pipe(z.iso.date({ error: "Esa fecha no existe. Revisa el día y el mes." }))
+    .refine((v) => v >= "1900-01-01", { error: "Revisa el año." });
+
 const fecha = (campo: string) =>
-  z.iso.date({ error: `Escribe ${campo}.` }).refine((v) => new Date(v) <= new Date(), {
+  fechaValida(campo).refine((v) => new Date(v) <= new Date(), {
     error: "La fecha no puede ser futura.",
   });
 
@@ -107,7 +118,14 @@ function edad(fechaNacimiento: string, hoy = new Date()) {
 
 export const pasoVehiculo = z.object({
   lineaInteres: textoOpcional(60),
-  cuotaInicial: pesos("la cuota inicial"),
+  // Opcional: hay clientes que no dan cuota inicial. Vacía = 0 (se financia el valor completo).
+  cuotaInicial: z
+    .number({ error: "Escribe la cuota inicial o déjala vacía." })
+    .int({ error: "Escribe un valor sin decimales." })
+    .nonnegative({ error: "Escribe un valor válido." })
+    .max(99_999_999_999, { error: "El valor es demasiado alto." })
+    .optional()
+    .transform((v) => v ?? 0),
   plazoMeses: z.number(elige).int(elige).min(RANGO_PLAZO.min, elige).max(RANGO_PLAZO.max, elige),
 });
 
@@ -271,7 +289,7 @@ export const pasoConyuge = z.object({
         .string(requerido("el número de documento"))
         .regex(/^\d{5,11}$/, { error: "Escribe solo números, entre 5 y 11 dígitos." }),
       fechaNacimiento: z
-        .union([z.iso.date(), z.literal("")])
+        .union([fechaValida("la fecha de nacimiento"), z.literal("")])
         .optional()
         .transform((v) => (v ? v : undefined)),
       celular,
@@ -347,5 +365,7 @@ export function erroresPorCampo(error: z.ZodError) {
 export const ARCHIVOS = {
   tiposFoto: ["image/jpeg", "image/png", "image/webp"],
   maxBytesFoto: 8 * 1024 * 1024,
+  maxBytesPdf: 8 * 1024 * 1024,
+  maxPaginasPdf: 4,
   maxBytesFirma: 512 * 1024,
 } as const;

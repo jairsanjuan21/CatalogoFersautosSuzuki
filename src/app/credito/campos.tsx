@@ -74,7 +74,7 @@ const claseInput = (error?: string, grande?: boolean) =>
 const describe = (id: string, ayuda?: string, error?: string) =>
   [ayuda && `${id}-ayuda`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
 
-/* ---------- texto, correo, fecha ---------- */
+/* ---------- texto y correo ---------- */
 
 export function Texto({
   tipo = "text",
@@ -82,7 +82,7 @@ export function Texto({
   maxLength,
   autoComplete,
   ...b
-}: Base & { tipo?: "text" | "email" | "date"; placeholder?: string; maxLength?: number; autoComplete?: string }) {
+}: Base & { tipo?: "text" | "email"; placeholder?: string; maxLength?: number; autoComplete?: string }) {
   const id = useId();
   const { valor, cambiar, error } = useCampo(b.ruta);
   return (
@@ -98,6 +98,46 @@ export function Texto({
         aria-invalid={!!error}
         aria-describedby={describe(id, b.ayuda, error)}
         className={claseInput(error)}
+      />
+    </Envoltura>
+  );
+}
+
+/* ---------- fecha con el teclado numérico: se escribe "15031990" y se ve "15/03/1990" ----------
+   El calendario del celular obliga a pasar año por año (lento para una fecha de nacimiento).
+   Aquí se escriben 8 dígitos; las barras se ponen solas. Con la fecha completa se guarda
+   como "1990-03-15" (lo que espera la validación); a medias se guarda el texto tal cual. */
+
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** "15031990" → "15/03/1990" (va poniendo las barras a medida que se escribe) */
+const conBarras = (d: string) => [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join("/");
+
+export function Fecha({ autoComplete, ...b }: Base & { autoComplete?: string }) {
+  const id = useId();
+  const { valor, cambiar, error } = useCampo(b.ruta);
+  const texto = typeof valor === "string" ? valor.replace(ISO, "$3/$2/$1") : "";
+  return (
+    <Envoltura id={id} {...b} error={error}>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete={autoComplete ?? "off"}
+        placeholder="DD/MM/AAAA"
+        maxLength={10}
+        value={texto}
+        onChange={(e) => {
+          let d = e.target.value.replace(/\D/g, "").slice(0, 8);
+          // Si borró una barra, borra también el dígito anterior (si no, la barra vuelve a aparecer y parece que no borra)
+          const borrando = (e.nativeEvent as InputEvent).inputType?.startsWith("delete");
+          if (borrando && d === texto.replace(/\D/g, "")) d = d.slice(0, -1);
+          if (!d) return cambiar(undefined);
+          cambiar(d.length === 8 ? `${d.slice(4, 8)}-${d.slice(2, 4)}-${d.slice(0, 2)}` : conBarras(d));
+        }}
+        aria-invalid={!!error}
+        aria-describedby={describe(id, b.ayuda, error)}
+        className={`${claseInput(error)} tabular-nums`}
       />
     </Envoltura>
   );

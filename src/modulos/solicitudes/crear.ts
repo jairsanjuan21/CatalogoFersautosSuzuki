@@ -1,15 +1,16 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { desc } from "drizzle-orm";
+import { PDFDocument, PDFName } from "pdf-lib";
 import sharp from "sharp";
 import { db } from "@/db";
 import * as t from "@/db/esquema";
 import { almacenamiento } from "@/lib/almacenamiento";
-import type { Solicitud } from "@/validacion/solicitud";
+import { ARCHIVOS, type Solicitud } from "@/validacion/solicitud";
 
 export class ErrorSolicitud extends Error {
   constructor(
-    public codigo: "CLAUSULA_DESACTUALIZADA" | "IMAGEN_INVALIDA" | "FIRMA_INVALIDA" | "PLAZO_NO_DISPONIBLE",
+    public codigo: "CLAUSULA_DESACTUALIZADA" | "IMAGEN_INVALIDA" | "PDF_INVALIDO" | "FIRMA_INVALIDA" | "PLAZO_NO_DISPONIBLE",
     mensaje: string,
   ) {
     super(mensaje);
@@ -20,7 +21,8 @@ type Origen = (typeof t.origenSolicitud.enumValues)[number];
 
 export interface NuevaSolicitud {
   datos: Solicitud;
-  archivos: { cedulaFrente: Buffer; cedulaReves: Buffer; firma: Buffer };
+  /** La cédula llega como dos fotos (frente y respaldo) o como un solo PDF que el cliente ya tenía */
+  archivos: { cedula: { tipo: "fotos"; frente: Buffer; reves: Buffer } | { tipo: "pdf"; pdf: Buffer }; firma: Buffer };
   origen: Origen;
   ip: string | null;
   agenteUsuario: string | null;
@@ -48,6 +50,44 @@ async function procesarFoto(original: Buffer, lado: string) {
   } catch (e) {
     if (e instanceof ErrorSolicitud) throw e;
     throw new ErrorSolicitud("IMAGEN_INVALIDA", `No pudimos leer la foto del ${lado}. Intenta con otra foto.`);
+  }
+}
+
+/**
+ * Revisa la cédula en PDF y la copia página por página a un PDF nuevo: así NO viajan
+ * scripts, adjuntos, formularios ni enlaces que pudiera traer el original.
+ */
+async function procesarPdf(original: Buffer) {
+  if (original.subarray(0, 5).toString("latin1") !== "%PDF-") {
+    throw new ErrorSolicitud("PDF_INVALIDO", "El archivo no es un PDF válido. Sube otro o usa las fotos.");
+  }
+  let origen: PDFDocument;
+  try {
+    origen = await PDFDocument.load(original, { updateMetadata: false });
+  } catch (e) {
+    const conClave = e instanceof Error && /encrypt/i.test(e.message);
+    throw new ErrorSolicitud(
+      "PDF_INVALIDO",
+      conClave ? "El PDF tiene contraseña. Súbelo sin contraseña o usa las fotos." : "No pudimos abrir el PDF. Sube otro o usa las fotos.",
+    );
+  }
+  const paginas = origen.getPageCount();
+  if (paginas < 1 || paginas > ARCHIVOS.maxPaginasPdf) {
+    throw new ErrorSolicitud("PDF_INVALIDO", `El PDF debe tener entre 1 y ${ARCHIVOS.maxPaginasPdf} páginas: el frente y el respaldo de la cédula.`);
+  }
+  try {
+    const limpio = await PDFDocument.create();
+    for (const pagina of await limpio.copyPages(origen, origen.getPageIndices())) {
+      // Fuera anotaciones (enlaces, campos) y acciones automáticas de la página
+      pagina.node.delete(PDFName.of("Annots"));
+      pagina.node.delete(PDFName.of("AA"));
+      limpio.addPage(pagina);
+    }
+    limpio.setTitle("Cédula");
+    limpio.setProducer("Sistema de solicitudes Fersautos");
+    return Buffer.from(await limpio.save());
+  } catch {
+    throw new ErrorSolicitud("PDF_INVALIDO", "No pudimos leer el PDF. Sube otro o usa las fotos.");
   }
 }
 
@@ -87,18 +127,22 @@ export async function crearSolicitud(entrada: NuevaSolicitud) {
   }
 
   // 2. Procesar archivos antes de tocar la base de datos (si una foto está mala, no queda nada a medias)
-  const [frente, reves, firma] = await Promise.all([
-    procesarFoto(entrada.archivos.cedulaFrente, "frente"),
-    procesarFoto(entrada.archivos.cedulaReves, "respaldo"),
+  const { cedula } = entrada.archivos;
+  const [documento, firma] = await Promise.all([
+    cedula.tipo === "pdf"
+      ? procesarPdf(cedula.pdf).then((pdf) => [{ tipo: "cedula_pdf" as const, datos: pdf, mime: "application/pdf", ext: "pdf" }])
+      : Promise.all([procesarFoto(cedula.frente, "frente"), procesarFoto(cedula.reves, "respaldo")]).then(([frente, reves]) => [
+          { tipo: "cedula_frente" as const, datos: frente, mime: "image/jpeg", ext: "jpg" },
+          { tipo: "cedula_reves" as const, datos: reves, mime: "image/jpeg", ext: "jpg" },
+        ]),
     procesarFirma(entrada.archivos.firma),
   ]);
 
   const id = randomUUID();
-  const archivos = [
-    { tipo: "cedula_frente" as const, datos: frente, mime: "image/jpeg", ext: "jpg" },
-    { tipo: "cedula_reves" as const, datos: reves, mime: "image/jpeg", ext: "jpg" },
-    { tipo: "firma" as const, datos: firma, mime: "image/png", ext: "png" },
-  ].map((a) => ({ ...a, clave: `solicitudes/${id}/${a.tipo}.${a.ext}` }));
+  const archivos = [...documento, { tipo: "firma" as const, datos: firma, mime: "image/png", ext: "png" }].map((a) => ({
+    ...a,
+    clave: `solicitudes/${id}/${a.tipo}.${a.ext}`,
+  }));
 
   // 3. Guardar archivos; si la base de datos falla después, se borran (compensación)
   await Promise.all(archivos.map((a) => almacenamiento.guardar(a.clave, a.datos, a.mime)));

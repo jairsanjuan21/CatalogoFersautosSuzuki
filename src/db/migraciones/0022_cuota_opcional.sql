@@ -1,0 +1,2 @@
+ALTER TABLE "solicitudes" DROP CONSTRAINT "solicitudes_cuota_positiva";--> statement-breakpoint
+ALTER TABLE "solicitudes" ADD CONSTRAINT "solicitudes_cuota_no_negativa" CHECK ("solicitudes"."cuota_inicial" >= 0);

@@ -10,12 +10,6 @@ import { baseCatalogo, exigirGestorCatalogo } from "@/lib/autorizacion";
 import { borrarFotoPublica, ErrorFoto, guardarFotoPublica } from "@/modulos/fotos/fotos";
 import { idDeYoutube } from "@/lib/youtube";
 import { erroresPorCampo } from "@/validacion/solicitud";
-import { permitir } from "@/lib/limite";
-import { nombreVersion, TIPO_VEHICULO } from "@/lib/formato";
-import { ErrorIA, sugerirDescripciones } from "@/modulos/ia/descripcion";
-import { sugerirFicha, type FichaSugerida } from "@/modulos/ia/ficha";
-import type { Fuente } from "@/modulos/ia/gemini";
-import { ACCION_FICHA, ACCION_IA, usoIA } from "@/modulos/ia/uso";
 
 export interface ResultadoAdmin {
   ok: boolean;
@@ -296,66 +290,6 @@ export async function guardarVideo(modeloId: string, enlace: string): Promise<Re
   return { ok: true, mensaje: id ? "Video guardado." : "Video quitado." };
 }
 
-/* ---------- descripción del modelo con IA (Gemini) ---------- */
-
-/** El plan gratuito de Gemini tiene límites: el tope mensual evita gastarlos sin querer. Devuelve el mensaje si ya se llegó, o null. */
-async function topeIA() {
-  const { usados, tope } = await usoIA();
-  return usados >= tope ? `Se alcanzó el tope de ${tope} usos de la IA este mes.` : null;
-}
-const COMBUSTIBLES: Record<string, string> = { gasolina: "gasolina", hibrido: "híbrido", electrico: "eléctrico" };
-
-const esquemaSugerencia = z.object({
-  linea: z.string().trim().min(2, { error: "Escribe primero el nombre de la línea." }).max(40),
-  tipo: z.enum(t.tipoVehiculo.enumValues),
-  puestos: z.coerce.number().int().min(1).max(9),
-  motor: z.string().trim().max(60),
-  transmision: z.string().trim().max(60),
-  combustible: z.string().trim().max(20),
-  descripcion: z.string().trim().max(400),
-});
-
-/**
- * Propone tres descripciones con los datos que hay en el formulario (aunque no se hayan guardado)
- * y las versiones visibles del modelo. No guarda nada: Natalia elige y luego guarda el modelo.
- */
-export async function sugerirDescripcion(modeloId: string, campos: Record<string, string>): Promise<{ ok: true; opciones: string[] } | { ok: false; mensaje: string }> {
-  const { usuarioId, ip, actor } = await exigirGestorCatalogo();
-  if (!uuid.safeParse(modeloId).success) return { ok: false, mensaje: "Datos no válidos." };
-  const r = esquemaSugerencia.safeParse(campos);
-  if (!r.success) return { ok: false, mensaje: r.error.issues[0]?.message ?? "Revisa los datos del modelo." };
-  if (!permitir(`ia-descripcion:${usuarioId}`, 15, 60 * 60 * 1000)) return { ok: false, mensaje: "Pediste muchas descripciones seguidas. Intenta en un rato." };
-
-  const tope = await topeIA();
-  if (tope) return { ok: false, mensaje: tope };
-
-  const versiones = await db
-    .select({ nombre: t.versiones.nombre, transmision: t.versiones.transmision })
-    .from(t.versiones)
-    .where(and(eq(t.versiones.modeloId, modeloId), eq(t.versiones.visible, true)))
-    .orderBy(asc(t.versiones.orden), asc(t.versiones.nombre));
-
-  const d = r.data;
-  try {
-    const opciones = await sugerirDescripciones({
-      linea: d.linea,
-      tipo: TIPO_VEHICULO[d.tipo],
-      puestos: d.puestos,
-      motor: d.motor || null,
-      transmision: d.transmision || null,
-      combustible: COMBUSTIBLES[d.combustible] ?? null,
-      versiones: versiones.map(nombreVersion),
-      actual: d.descripcion || null,
-    });
-    await db.insert(t.auditoria).values({ actor, usuarioId, accion: ACCION_IA, entidad: "modelos", entidadId: d.linea, ip });
-    return { ok: true, opciones };
-  } catch (e) {
-    if (e instanceof ErrorIA) return { ok: false, mensaje: e.message };
-    console.error("Error pidiendo descripciones a la IA", e);
-    return { ok: false, mensaje: "La IA no pudo escribir la descripción. Intenta de nuevo." };
-  }
-}
-
 /* ---------- colores del modelo ---------- */
 
 const MAX_COLORES = 12;
@@ -415,44 +349,4 @@ export async function moverColor(colorId: string, direccion: -1 | 1): Promise<Re
   });
   refresh();
   return { ok: true };
-}
-
-/* ---------- ficha técnica con IA (Gemini + búsqueda en Google) ---------- */
-
-/**
- * Propone la ficha técnica buscando en internet. No guarda nada: llena el formulario y
- * Natalia (o el admin) revisa cada dato contra las fuentes antes de guardar el modelo.
- */
-export async function completarFicha(
-  modeloId: string,
-  campos: { linea: string; tipo: string },
-): Promise<{ ok: true; ficha: FichaSugerida; fuentes: Fuente[]; verificada: boolean } | { ok: false; mensaje: string }> {
-  const { usuarioId, ip, actor } = await exigirGestorCatalogo();
-  const r = z.object({ id: uuid, linea: z.string().trim().min(2, { error: "Escribe primero el nombre de la línea." }).max(40), tipo: z.enum(t.tipoVehiculo.enumValues) }).safeParse({ id: modeloId, ...campos });
-  if (!r.success) return { ok: false, mensaje: r.error.issues[0]?.message ?? "Revisa los datos del modelo." };
-  if (!permitir(`ia-ficha:${usuarioId}`, 10, 60 * 60 * 1000)) return { ok: false, mensaje: "Pediste muchas fichas seguidas. Intenta en un rato." };
-  const tope = await topeIA();
-  if (tope) return { ok: false, mensaje: tope };
-
-  const versiones = await db
-    .select({ nombre: t.versiones.nombre, transmision: t.versiones.transmision, precioBase: t.versiones.precioBase })
-    .from(t.versiones)
-    .where(and(eq(t.versiones.modeloId, modeloId), eq(t.versiones.visible, true)))
-    .orderBy(asc(t.versiones.orden), asc(t.versiones.nombre));
-  const entrada = versiones.filter((v) => v.precioBase).sort((a, b) => a.precioBase! - b.precioBase!)[0] ?? versiones[0];
-
-  try {
-    const res = await sugerirFicha({
-      linea: r.data.linea,
-      tipo: TIPO_VEHICULO[r.data.tipo],
-      versiones: versiones.map(nombreVersion),
-      versionEntrada: entrada ? nombreVersion(entrada) : null,
-    });
-    await db.insert(t.auditoria).values({ actor, usuarioId, accion: ACCION_FICHA, entidad: "modelos", entidadId: r.data.linea, ip, detalle: { fuentes: res.fuentes.map((f) => f.url), verificada: res.verificada } });
-    return { ok: true, ...res };
-  } catch (e) {
-    if (e instanceof ErrorIA) return { ok: false, mensaje: e.message };
-    console.error("Error pidiendo la ficha técnica a la IA", e);
-    return { ok: false, mensaje: "La IA no pudo completar la ficha. Intenta de nuevo." };
-  }
 }

@@ -47,14 +47,18 @@ export async function POST(request: NextRequest) {
     return respuesta(422, { mensaje: "Revisa los datos marcados.", errores: erroresPorCampo(validacion.error) });
   }
 
-  const [frente, reves, firma] = await Promise.all([
-    leerArchivo(formulario, "cedulaFrente", ARCHIVOS.tiposFoto, ARCHIVOS.maxBytesFoto),
-    leerArchivo(formulario, "cedulaReves", ARCHIVOS.tiposFoto, ARCHIVOS.maxBytesFoto),
+  // La cédula llega como un PDF (si el cliente eligió esa opción) o como dos fotos
+  const conPdf = formulario.get("cedulaPdf") instanceof File;
+  const [frente, reves, pdf, firma] = await Promise.all([
+    conPdf ? null : leerArchivo(formulario, "cedulaFrente", ARCHIVOS.tiposFoto, ARCHIVOS.maxBytesFoto),
+    conPdf ? null : leerArchivo(formulario, "cedulaReves", ARCHIVOS.tiposFoto, ARCHIVOS.maxBytesFoto),
+    conPdf ? leerArchivo(formulario, "cedulaPdf", ["application/pdf"], ARCHIVOS.maxBytesPdf) : null,
     leerArchivo(formulario, "firma", ["image/png"], ARCHIVOS.maxBytesFirma),
   ]);
   const erroresArchivos: Record<string, string> = {};
-  if (frente.error) erroresArchivos["documento.cedulaFrente"] = frente.error;
-  if (reves.error) erroresArchivos["documento.cedulaReves"] = reves.error;
+  if (frente?.error) erroresArchivos["documento.cedulaFrente"] = frente.error;
+  if (reves?.error) erroresArchivos["documento.cedulaReves"] = reves.error;
+  if (pdf?.error) erroresArchivos["documento.cedulaPdf"] = pdf.error;
   if (firma.error) erroresArchivos["firma"] = firma.error;
   if (Object.keys(erroresArchivos).length) {
     return respuesta(422, { mensaje: "Revisa los archivos.", errores: erroresArchivos });
@@ -68,7 +72,10 @@ export async function POST(request: NextRequest) {
   try {
     const { radicado } = await crearSolicitud({
       datos: validacion.data,
-      archivos: { cedulaFrente: frente.buffer!, cedulaReves: reves.buffer!, firma: firma.buffer! },
+      archivos: {
+        cedula: pdf ? { tipo: "pdf", pdf: pdf.buffer! } : { tipo: "fotos", frente: frente!.buffer!, reves: reves!.buffer! },
+        firma: firma.buffer!,
+      },
       origen,
       ip: ip === "desconocida" ? null : ip,
       agenteUsuario: request.headers.get("user-agent"),

@@ -67,7 +67,7 @@ async function Contenido({ params }: { params: Promise<{ id: string }> }) {
 
   const nombre = [s.nombres, s.primerApellido, s.segundoApellido].filter(Boolean).join(" ");
   const etapa = ETAPA[s.estado];
-  const tieneCedula = s.documentos.some((d) => (d.tipo === "cedula_frente" || d.tipo === "cedula_reves") && !d.eliminadoEn);
+  const tieneCedula = s.documentos.some((d) => (d.tipo === "cedula_frente" || d.tipo === "cedula_reves" || d.tipo === "cedula_pdf") && !d.eliminadoEn);
   const mensajeWa = encodeURIComponent(`Hola ${s.nombres.split(" ")[0]}, te escribe Natalia de Fersautos Suzuki sobre tu solicitud ${s.radicado}.`);
   const ref = (tipo: string) => s.referencias.find((r) => r.tipo === tipo);
   const completo = s.valorVehiculo !== null && tieneCedula;

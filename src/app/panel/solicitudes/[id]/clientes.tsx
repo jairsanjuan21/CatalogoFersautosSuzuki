@@ -68,7 +68,7 @@ export function FormularioValor({
   const [cuota, setCuota] = useState<number | undefined>(valores.cuotaInicial);
   const modelo = modelos.find((m) => m.id === modeloId);
   const version = modelo?.versiones.find((v) => v.id === versionId);
-  const aFinanciar = valor !== undefined && cuota !== undefined ? valor - cuota : undefined;
+  const aFinanciar = valor !== undefined ? valor - (cuota ?? 0) : undefined; // sin cuota inicial se financia todo
   const err = estado.errores ?? {};
   const soloDigitos = (v: string) => {
     const d = v.replace(/\D/g, "").slice(0, 11);
@@ -139,8 +139,8 @@ export function FormularioValor({
           {err.valorVehiculo && <p className="mt-1 text-sm text-senal">{err.valorVehiculo}</p>}
         </div>
         <div>
-          <label htmlFor="cuota" className="mb-1 block text-sm font-semibold">Cuota inicial</label>
-          <input id="cuota" inputMode="numeric" value={plata(cuota)} onChange={(e) => setCuota(soloDigitos(e.target.value))} aria-invalid={!!err.cuotaInicial} className={claseInput} />
+          <label htmlFor="cuota" className="mb-1 block text-sm font-semibold">Cuota inicial <span className="font-normal text-texto-2">(vacía si no da cuota)</span></label>
+          <input id="cuota" inputMode="numeric" placeholder="$ 0" value={plata(cuota)} onChange={(e) => setCuota(soloDigitos(e.target.value))} aria-invalid={!!err.cuotaInicial} className={claseInput} />
           {err.cuotaInicial && <p className="mt-1 text-sm text-senal">{err.cuotaInicial}</p>}
         </div>
       </div>

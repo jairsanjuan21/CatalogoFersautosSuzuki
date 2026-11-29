@@ -92,6 +92,7 @@ export const tipoArchivo = pgEnum("tipo_archivo", [
   "firma",
   "pdf_formulario",
   "pdf_cedula",
+  "cedula_pdf", // la cédula que subió el cliente en PDF (en vez de las dos fotos)
 ]);
 // pdf_ia queda por el historial: así se cargaban antes los precios
 export const origenPrecio = pgEnum("origen_precio", ["manual", "pdf_ia", "excel"]);
@@ -516,7 +517,7 @@ export const solicitudes = pgTable(
     cerradaEn: timestamp({ withTimezone: true }), // desde aquí cuentan los días de retención
   },
   (t) => [
-    check("solicitudes_cuota_positiva", sql`${t.cuotaInicial} > 0`),
+    check("solicitudes_cuota_no_negativa", sql`${t.cuotaInicial} >= 0`), // 0 = sin cuota inicial
     check(
       "solicitudes_cuota_menor_valor",
       sql`${t.valorVehiculo} is null or ${t.cuotaInicial} <= ${t.valorVehiculo}`,

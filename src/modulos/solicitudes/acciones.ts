@@ -47,7 +47,8 @@ const esquemaValor = z
     modeloId: z.uuid({ error: "Selecciona el modelo." }),
     versionId: z.union([z.uuid(), z.literal("")]).transform((v) => v || null),
     valorVehiculo: pesos,
-    cuotaInicial: pesos,
+    // Vacía = 0: hay clientes que no dan cuota inicial (se financia el valor completo)
+    cuotaInicial: z.coerce.number({ error: "Escribe un valor." }).int({ error: "Escribe un valor sin decimales." }).min(0, { error: "Escribe un valor válido." }),
     plazoMeses: z.coerce.number().int().min(RANGO_PLAZO.min, { error: "Elige un plazo." }).max(RANGO_PLAZO.max, { error: "Elige un plazo." }),
   })
   .refine((d) => d.cuotaInicial <= d.valorVehiculo, {

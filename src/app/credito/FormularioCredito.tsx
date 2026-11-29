@@ -21,6 +21,7 @@ import {
   Chips,
   Digitos,
   Dinero,
+  Fecha,
   FormularioContexto,
   Interruptor,
   Nota,
@@ -34,6 +35,7 @@ import { Encabezado, Iniciales, Resumen, ResumenMovil } from "./Marco";
 import type { Carroceria } from "@/componentes/Carro";
 import { Firma } from "./Firma";
 import { FotoCedula, type Foto } from "./FotoCedula";
+import { CedulaPdf, type PdfCedula } from "./CedulaPdf";
 
 /* ============================================================================
    TIPOS Y CONFIGURACIÓN
@@ -56,6 +58,8 @@ type Errores = Record<string, string>;
 interface Estado {
   datos: Borrador;
   fotos: { frente?: Foto; reves?: Foto };
+  /** La cédula va en dos fotos (lo normal) o en un PDF que el cliente ya tiene */
+  cedula: { modo: "fotos" | "pdf"; pdf?: PdfCedula };
   firma: Blob | null;
   acepta: { autorizacion: boolean; datos: boolean };
 }
@@ -97,14 +101,17 @@ const PASOS: Paso[] = [
   },
   {
     clave: "documento",
-    pregunta: "Tómale una foto a tu cédula",
+    pregunta: "Comparte tu cédula",
     corto: "Cédula",
-    titulo: "Foto de tu cédula",
-    intro: "Toma una foto de cada cara de tu documento. La entidad financiera la necesita para estudiar tu crédito.",
-    validar: (e) => ({
-      ...(!e.fotos.frente && { "documento.cedulaFrente": "Falta la foto del frente de tu cédula." }),
-      ...(!e.fotos.reves && { "documento.cedulaReves": "Falta la foto del respaldo de tu cédula." }),
-    }),
+    titulo: "Tu cédula",
+    intro: "Tómale una foto a cada cara o, si ya la tienes en PDF, súbela. La entidad financiera la necesita para estudiar tu crédito.",
+    validar: (e) =>
+      e.cedula.modo === "pdf"
+        ? { ...(!e.cedula.pdf && { "documento.cedulaPdf": "Falta el PDF de tu cédula." }) }
+        : {
+            ...(!e.fotos.frente && { "documento.cedulaFrente": "Falta la foto del frente de tu cédula." }),
+            ...(!e.fotos.reves && { "documento.cedulaReves": "Falta la foto del respaldo de tu cédula." }),
+          },
   },
   {
     clave: "contacto",
@@ -184,6 +191,7 @@ export function FormularioCredito({ config, origenRecordado }: { config: ConfigF
   const [estado, setEstado] = useState<Estado>({
     datos: {},
     fotos: {},
+    cedula: { modo: "fotos" },
     firma: null,
     acepta: { autorizacion: false, datos: false },
   });
@@ -300,8 +308,11 @@ export function FormularioCredito({ config, origenRecordado }: { config: ConfigF
     cuerpo.set("datos", JSON.stringify(solicitud));
     cuerpo.set("origen", resolverOrigen(params.get("origen"), origenRecordado));
     cuerpo.set("sitio_web", trampa.current?.value ?? "");
-    cuerpo.set("cedulaFrente", estado.fotos.frente!.blob, "cedula-frente.jpg");
-    cuerpo.set("cedulaReves", estado.fotos.reves!.blob, "cedula-reves.jpg");
+    if (estado.cedula.modo === "pdf") cuerpo.set("cedulaPdf", estado.cedula.pdf!.archivo, "cedula.pdf");
+    else {
+      cuerpo.set("cedulaFrente", estado.fotos.frente!.blob, "cedula-frente.jpg");
+      cuerpo.set("cedulaReves", estado.fotos.reves!.blob, "cedula-reves.jpg");
+    }
     cuerpo.set("firma", estado.firma!, "firma.png");
 
     setEnviando(true);
@@ -323,9 +334,9 @@ export function FormularioCredito({ config, origenRecordado }: { config: ConfigF
         mostrarErrores(json.errores);
       }
       if (json.codigo === "FIRMA_INVALIDA") mostrarErrores({ firma: json.mensaje });
-      else if (json.codigo === "IMAGEN_INVALIDA") {
+      else if (json.codigo === "IMAGEN_INVALIDA" || json.codigo === "PDF_INVALIDO") {
         irA(2);
-        mostrarErrores({ "documento.cedulaFrente": json.mensaje });
+        mostrarErrores({ [json.codigo === "PDF_INVALIDO" ? "documento.cedulaPdf" : "documento.cedulaFrente"]: json.mensaje });
       }
       setMensaje(json.mensaje ?? "No pudimos enviar tu solicitud. Intenta de nuevo.");
     } catch {
@@ -522,7 +533,7 @@ function DatosFijos({ items }: { items: [string, string, boolean?][] }) {
 function PasoVehiculo({ config }: { config: ConfigFormulario }) {
   return (
     <>
-      <Dinero ruta="vehiculo.cuotaInicial" etiqueta="Cuota inicial" ayuda="El dinero que tienes disponible para el primer pago." />
+      <Dinero ruta="vehiculo.cuotaInicial" etiqueta="Cuota inicial" opcional ayuda="El dinero que tienes disponible para el primer pago. Si no vas a dar cuota inicial, déjalo vacío." />
       <Chips
         ruta="vehiculo.plazoMeses"
         etiqueta="Plazo"
@@ -559,9 +570,9 @@ function PasoPersonal() {
       <Texto ruta="personal.nombres" etiqueta="Nombres" autoComplete="given-name" />
       <Chips ruta="personal.tipoIdentificacion" etiqueta="Tipo de documento" opciones={opciones(OPCIONES.tipoIdentificacion)} />
       <Digitos ruta="personal.numeroIdentificacion" etiqueta="Número de documento" max={11} media />
-      <Texto ruta="personal.fechaExpedicion" etiqueta="Fecha de expedición" tipo="date" media />
+      <Fecha ruta="personal.fechaExpedicion" etiqueta="Fecha de expedición" ayuda="Día, mes y año. Ej: 15/03/2012" media />
       <Texto ruta="personal.lugarExpedicion" etiqueta="Lugar de expedición" media placeholder="Ej: Cúcuta" />
-      <Texto ruta="personal.fechaNacimiento" etiqueta="Fecha de nacimiento" tipo="date" media autoComplete="bday" />
+      <Fecha ruta="personal.fechaNacimiento" etiqueta="Fecha de nacimiento" ayuda="Día, mes y año. Ej: 10/02/1990" media />
       <Texto ruta="personal.lugarNacimiento" etiqueta="Lugar de nacimiento" media />
       <Chips ruta="personal.genero" etiqueta="Género" opciones={opciones(OPCIONES.genero)} media />
       <Seleccion ruta="personal.estadoCivil" etiqueta="Estado civil" opciones={OPCIONES.estadoCivil} media />
@@ -574,36 +585,73 @@ function PasoPersonal() {
 function PasoDocumento({ estado, setEstado, errores }: PropsPaso) {
   const cambiarFoto = (lado: "frente" | "reves") => (f: Foto) =>
     setEstado((e) => ({ ...e, fotos: { ...e.fotos, [lado]: f } }));
+  const modo = estado.cedula.modo;
+  const elegirModo = (m: "fotos" | "pdf") => setEstado((e) => ({ ...e, cedula: { ...e.cedula, modo: m } }));
   return (
     <>
-      <ul className="col-span-2 flex flex-wrap gap-2" aria-label="Consejos para la foto">
-        {["Buena luz, sin flash ni reflejos", "El documento completo dentro del marco", "Sobre una superficie lisa y oscura"].map(
-          (c) => (
-            <li key={c} className="rounded-md bg-cielo px-2.5 py-1.5 text-sm">
-              {c}
-            </li>
-          ),
-        )}
-      </ul>
-      <div className="col-span-2" data-con-error={!!errores["documento.cedulaFrente"]} tabIndex={-1}>
-        <FotoCedula
-          titulo="Frente"
-          descripcion="La cara con tu foto y tu número de documento"
-          foto={estado.fotos.frente}
-          alCambiar={cambiarFoto("frente")}
-          error={estado.fotos.frente ? undefined : errores["documento.cedulaFrente"]}
-        />
-      </div>
-      <div className="col-span-2" data-con-error={!!errores["documento.cedulaReves"]} tabIndex={-1}>
-        <FotoCedula
-          titulo="Respaldo"
-          descripcion="La cara con la huella y el código de barras"
-          foto={estado.fotos.reves}
-          alCambiar={cambiarFoto("reves")}
-          error={estado.fotos.reves ? undefined : errores["documento.cedulaReves"]}
-        />
-      </div>
-      <Nota>Por seguridad, las fotos no se guardan en tu celular: si sales del formulario, tendrás que tomarlas de nuevo.</Nota>
+      <fieldset className="col-span-2 border-0 p-0">
+        <legend className="mb-2 text-[15px] font-semibold text-texto-2">¿Cómo quieres enviarla?</legend>
+        <div role="radiogroup" className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ["fotos", "Con fotos", "Cámara o galería"],
+              ["pdf", "Tengo un PDF", "Opcional"],
+            ] as const
+          ).map(([v, t, sub]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={modo === v}
+              onClick={() => elegirModo(v)}
+              className={`flex min-h-16 flex-col items-center justify-center rounded-2xl border-[1.5px] px-3 py-2 transition duration-200 hover:-translate-y-0.5 active:scale-95 ${
+                modo === v ? "border-azul bg-azul text-white" : "border-linea-2 bg-superficie/80 text-texto-4"
+              }`}
+            >
+              <span className="text-base font-semibold">{t}</span>
+              <span className={`text-[13px] ${modo === v ? "text-white/85" : "text-texto-2"}`}>{sub}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {modo === "pdf" ? (
+        <div className="col-span-2" data-con-error={!!errores["documento.cedulaPdf"]} tabIndex={-1}>
+          <CedulaPdf
+            pdf={estado.cedula.pdf}
+            alCambiar={(pdf) => setEstado((e) => ({ ...e, cedula: { ...e.cedula, pdf } }))}
+            error={estado.cedula.pdf ? undefined : errores["documento.cedulaPdf"]}
+          />
+        </div>
+      ) : (
+        <>
+          <ul className="col-span-2 flex flex-wrap gap-2" aria-label="Consejos para la foto">
+            {["Buena luz, sin flash ni reflejos", "El documento completo dentro del marco", "Sobre una superficie lisa y oscura"].map((c) => (
+              <li key={c} className="rounded-md bg-cielo px-2.5 py-1.5 text-sm">
+                {c}
+              </li>
+            ))}
+          </ul>
+          <div className="col-span-2" data-con-error={!!errores["documento.cedulaFrente"]} tabIndex={-1}>
+            <FotoCedula
+              titulo="Frente"
+              descripcion="La cara con tu foto y tu número de documento"
+              foto={estado.fotos.frente}
+              alCambiar={cambiarFoto("frente")}
+              error={estado.fotos.frente ? undefined : errores["documento.cedulaFrente"]}
+            />
+          </div>
+          <div className="col-span-2" data-con-error={!!errores["documento.cedulaReves"]} tabIndex={-1}>
+            <FotoCedula
+              titulo="Respaldo"
+              descripcion="La cara con la huella y el código de barras"
+              foto={estado.fotos.reves}
+              alCambiar={cambiarFoto("reves")}
+              error={estado.fotos.reves ? undefined : errores["documento.cedulaReves"]}
+            />
+          </div>
+        </>
+      )}
+      <Nota>Por seguridad, la cédula no se guarda en tu celular: si sales del formulario, tendrás que agregarla de nuevo.</Nota>
     </>
   );
 }
@@ -755,7 +803,7 @@ function PasoConyuge() {
           <Texto ruta="conyuge.conyuge.nombres" etiqueta="Nombres" />
           <Chips ruta="conyuge.conyuge.tipoIdentificacion" etiqueta="Tipo de documento" opciones={opciones(OPCIONES.tipoIdentificacion)} />
           <Digitos ruta="conyuge.conyuge.numeroIdentificacion" etiqueta="Número de documento" max={11} media />
-          <Texto ruta="conyuge.conyuge.fechaNacimiento" etiqueta="Fecha de nacimiento" tipo="date" opcional media />
+          <Fecha ruta="conyuge.conyuge.fechaNacimiento" etiqueta="Fecha de nacimiento" opcional media />
           <Digitos ruta="conyuge.conyuge.celular" etiqueta="Celular" max={10} media />
           <Texto ruta="conyuge.conyuge.profesion" etiqueta="Profesión u ocupación" opcional media />
           <Chips ruta="conyuge.conyuge.actividad" etiqueta="Actividad" opcional opciones={opciones(OPCIONES.actividad)} />
@@ -807,7 +855,7 @@ function PasoFirma({ config, estado, setEstado, errores, irA }: PropsPaso) {
     <>
       <Bloque titulo="Vehículo y financiación" paso={0} irA={irA} filas={[
         ["Línea", v("vehiculo.lineaInteres") ?? "Por confirmar"],
-        ["Cuota inicial", plata(v("vehiculo.cuotaInicial") as number)],
+        ["Cuota inicial", v("vehiculo.cuotaInicial") ? plata(v("vehiculo.cuotaInicial") as number) : "Sin cuota inicial"],
         ["Plazo", v("vehiculo.plazoMeses") && `${v("vehiculo.plazoMeses")} meses`],
         ["Valor del vehículo", "Lo confirma Natalia"],
       ]} />
@@ -819,13 +867,19 @@ function PasoFirma({ config, estado, setEstado, errores, irA }: PropsPaso) {
       ]} />
       <section className="col-span-2 rounded-xl border border-linea bg-superficie">
         <header className="flex items-center justify-between border-b border-linea px-3.5 py-2.5">
-          <h3 className="font-display text-lg font-semibold">Foto de la cédula</h3>
+          <h3 className="font-display text-lg font-semibold">Cédula</h3>
           <button type="button" onClick={() => irA(2)} className="p-1 text-[15px] font-semibold text-azul-texto">
             Editar
           </button>
         </header>
         <div className="flex gap-3 p-3.5">
-          {[estado.fotos.frente, estado.fotos.reves].map((f, i) =>
+          {estado.cedula.modo === "pdf" ? (
+            estado.cedula.pdf ? (
+              <span className="min-w-0 truncate font-semibold">PDF: {estado.cedula.pdf.nombre}</span>
+            ) : (
+              <span className="text-senal">Falta el PDF</span>
+            )
+          ) : [estado.fotos.frente, estado.fotos.reves].map((f, i) =>
             f ? (
               // eslint-disable-next-line @next/next/no-img-element -- vista previa local
               <img key={i} src={f.url} alt={i ? "Respaldo" : "Frente"} className="w-28 rounded-md border border-linea" />
